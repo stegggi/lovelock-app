@@ -259,7 +259,13 @@ function App() {
       }
 
       // Initialize Web3 + Contract using the connected provider (works for WalletConnect too)
-      const web3Instance = new Web3(eth);
+      const web3Instance = new Web3(eth, null, {
+  // Arbitrum: fast blocks, L1 posting can delay receipts via some providers
+  transactionConfirmationBlocks: 1,
+  transactionBlockTimeout: 300,      // was ~50 by default
+  transactionPollingInterval: 1000,  // 1s polling
+});
+
       const contractInstance = new web3Instance.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
 
       // Get active account (wagmi already has it, but keep original flow)
@@ -385,29 +391,56 @@ function App() {
       // On Arbitrum: let the wallet/provider estimate gas (don't set gas manually)
       const txParams = { from: account, value: feeWei };
 
-      const receipt = await contract.methods
-      .postMessage(account, recipientAddress, loveMessage)
-      .send(txParams);
+   // Use PromiEvent to react ASAP on hash and avoid “not mined within X blocks”
+const promi = contract.methods
+  .postMessage(account, recipientAddress, loveMessage)
+  .send(txParams);
 
+let txHashCaptured = null;
 
-      setLockPlaced(true);
-      setShowPrompt(false);
+// When we get the hash, show success immediately (user can track on Arbiscan)
+promi.on('transactionHash', (hash) => {
+  txHashCaptured = hash;
+  setLockPlaced(true);
+  setShowPrompt(false);
+  setSuccessData({
+    wallet1: account,
+    wallet2: recipientAddress,
+    message: loveMessage,
+    tokenIndex: null,
+    txHash: hash,
+  });
+  setShowSuccessBanner(true);
+});
 
-      let tokenIndex = null;
-      const evt = receipt?.events?.LoveLocked;
-      if (Array.isArray(evt)) tokenIndex = evt[0]?.returnValues?.index ?? null;
-      else if (evt?.returnValues) tokenIndex = evt.returnValues.index ?? null;
+// Await the receipt to enrich details (token index) but don’t block UX
+let receipt;
+try {
+  receipt = await promi;
+} catch (err) {
+  // If this is the common timeout, treat it as pending success if we have a hash
+  const msg = String(err?.message || '');
+  if (txHashCaptured && msg.includes('was not mined within')) {
+    setErrors((e) => ({ ...e, transaction: '' })); // clear the scary error
+  } else {
+    throw err; // real error
+  }
+}
 
-      setSuccessData({
-        wallet1: account,
-        wallet2: recipientAddress,
-        message: loveMessage,
-        tokenIndex,
-        txHash: receipt.transactionHash,
-      });
-      setShowSuccessBanner(true);
-      await loadLatestMessages();
-      setTimeout(() => setShowSuccessBanner(false), 12000);
+// If we did get a receipt, fill in the token index and recent list
+if (receipt) {
+  let tokenIndex = null;
+  const evt = receipt?.events?.LoveLocked;
+  if (Array.isArray(evt)) tokenIndex = evt[0]?.returnValues?.index ?? null;
+  else if (evt?.returnValues) tokenIndex = evt.returnValues.index ?? null;
+
+  setSuccessData((prev) => ({ ...prev, tokenIndex, txHash: receipt.transactionHash }));
+  await loadLatestMessages();
+}
+
+// Auto-hide success after a bit
+setTimeout(() => setShowSuccessBanner(false), 12000);
+
     } catch (err) {
       console.error('placeLock tx failed', err);
       showError('transaction', err?.message ?? String(err));
