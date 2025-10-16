@@ -1,0 +1,111 @@
+[
+  {
+    "inputs": [
+      { "internalType": "address", "name": "_priceFeed", "type": "address" },
+      { "internalType": "address payable", "name": "_treasury", "type": "address" }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "constructor"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      { "indexed": true, "internalType": "uint256", "name": "index", "type": "uint256" },
+      { "indexed": true, "internalType": "address", "name": "wallet1", "type": "address" },
+      { "indexed": true, "internalType": "address", "name": "wallet2", "type": "address" },
+      { "indexed": false, "internalType": "string", "name": "message", "type": "string" },
+      { "indexed": false, "internalType": "uint256", "name": "timestamp", "type": "uint256" },
+      { "indexed": false, "internalType": "uint256", "name": "feeWei", "type": "uint256" }
+    ],
+    "name": "LoveLocked",
+    "type": "event"
+  },
+  {
+    "inputs": [
+      { "internalType": "address", "name": "wallet1", "type": "address" },
+      { "internalType": "address", "name": "wallet2", "type": "address" },
+      { "internalType": "string", "name": "customMessage", "type": "string" }
+    ],
+    "name": "postMessage",
+    "outputs": [],
+    "stateMutability": "payable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "getRequiredWei",
+    "outputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [{ "internalType": "uint256", "name": "indexNumber", "type": "uint256" }],
+    "name": "getMessageByIndex",
+    "outputs": [
+      {
+        "components": [
+          { "internalType": "address", "name": "wallet1", "type": "address" },
+          { "internalType": "address", "name": "wallet2", "type": "address" },
+          { "internalType": "string", "name": "message", "type": "string" },
+          { "internalType": "uint256", "name": "timestamp", "type": "uint256" },
+          { "internalType": "uint256", "name": "index", "type": "uint256" }
+        ],
+        "internalType": "struct LoveLock.LoveMessage",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      { "internalType": "uint256", "name": "offset", "type": "uint256" },
+      { "internalType": "uint256", "name": "limit", "type": "uint256" }
+    ],
+    "name": "getMessages",
+    "outputs": [
+      {
+        "components": [
+          { "internalType": "address", "name": "wallet1", "type": "address" },
+          { "internalType": "address", "name": "wallet2", "type": "address" },
+          { "internalType": "string", "name": "message", "type": "string" },
+          { "internalType": "uint256", "name": "timestamp", "type": "uint256" },
+          { "internalType": "uint256", "name": "index", "type": "uint256" }
+        ],
+        "internalType": "struct LoveLock.LoveMessage[]",
+        "name": "",
+        "type": "tuple[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [{ "internalType": "uint256", "name": "tokenId", "type": "uint256" }],
+    "name": "tokenURI",
+    "outputs": [{ "internalType": "string", "name": "", "type": "string" }],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "getAllMessages",
+    "outputs": [
+      {
+        "components": [
+          { "internalType": "address", "name": "wallet1", "type": "address" },
+          { "internalType": "address", "name": "wallet2", "type": "address" },
+          { "internalType": "string", "name": "message", "type": "string" },
+          { "internalType": "uint256", "name": "timestamp", "type": "uint256" },
+          { "internalType": "uint256", "name": "index", "type": "uint256" }
+        ],
+        "internalType": "struct LoveLock.LoveMessage[]",
+        "name": "",
+        "type": "tuple[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  }
+]
