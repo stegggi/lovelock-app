@@ -13,7 +13,11 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <App />
     </WagmiConfig>
 
-    {/* Web3Modal v2 is a React component */}
-    <Web3Modal projectId={projectId} ethereumClient={ethereumClient} />
+    {/* Disable Explorer to avoid listings preload crash while WC Cloud propagates */}
+    <Web3Modal
+      projectId={projectId}
+      ethereumClient={ethereumClient}
+      enableExplorer={false}
+    />
   </React.StrictMode>
 )
