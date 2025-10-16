@@ -317,11 +317,11 @@ function App() {
   const loadFeeInfo = async (cOverride, w3Override) => {
     try {
       const c = cOverride ?? readContract ?? contract;
-      const w3 = w3Override ?? readWeb3 ?? web3;
-      if (!c || !w3 || CONTRACT_ADDRESS === ZERO_ADDRESS) return;
-      const feeWei = await contract.methods.getRequiredWei().call();
-      const txParams = { from: account, value: feeWei };    
-      setRequiredFee(w3.utils.fromWei(feeWei, 'ether'));
+const w3 = w3Override ?? readWeb3 ?? web3;
+if (!c || !w3 || CONTRACT_ADDRESS === ZERO_ADDRESS) return;
+const feeWei = await c.methods.getRequiredWei().call();
+setRequiredFee(w3.utils.fromWei(feeWei, 'ether'));
+
     } catch (err) {
       console.warn('loadFeeInfo failed', err);
     }
@@ -384,6 +384,9 @@ function App() {
 overlayDelayRef.current = window.setTimeout(() => {
   setShowLoadingOverlay(true);
 }, OVERLAY_DELAY_MS);
+
+const feeWei = await contract.methods.getRequiredWei().call();
+const txParams = { from: account, value: feeWei };
 
 const promi = contract.methods
   .postMessage(account, recipientAddress, loveMessage)
