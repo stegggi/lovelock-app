@@ -368,8 +368,10 @@ function App() {
   // --------- Post message (transaction) ---------
   const placeLock = async () => {
     try {
+      if (!contract || !web3) {
+      try { await connectWallet(); } catch (_) {}
       if (!contract || !web3) throw new Error('Connect wallet first');
-      if (CONTRACT_ADDRESS === ZERO_ADDRESS) throw new Error('Contract address not configured.');
+}
 
       overlayDelayRef.current = window.setTimeout(() => {
         setShowLoadingOverlay(true);
