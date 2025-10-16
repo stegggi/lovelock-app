@@ -379,28 +379,28 @@ function App() {
       if (!contract || !web3) throw new Error('Connect wallet first');
 }
 
-      overlayDelayRef.current = window.setTimeout(() => {
-        setShowLoadingOverlay(true);
-      }, OVERLAY_DELAY_MS);
+// Show the overlay shortly after click (but we will *always* hide it on hash/receipt/error)
+overlayDelayRef.current = window.setTimeout(() => {
+  setShowLoadingOverlay(true);
+}, OVERLAY_DELAY_MS);
 
-      const ok = await ensureCorrectNetwork();
-      if (!ok) throw new Error('Wrong network');
-
-     const feeWei = await (readContract ?? contract).methods.getRequiredWei().call();
-
-      // On Arbitrum: let the wallet/provider estimate gas (don't set gas manually)
-      const txParams = { from: account, value: feeWei };
-
-   // Use PromiEvent to react ASAP on hash and avoid “not mined within X blocks”
 const promi = contract.methods
   .postMessage(account, recipientAddress, loveMessage)
   .send(txParams);
 
 let txHashCaptured = null;
 
-// When we get the hash, show success immediately (user can track on Arbiscan)
-promi.on('transactionHash', (hash) => {
+// As soon as we have a tx hash, we treat it as a success for UX
+promi.once('transactionHash', (hash) => {
   txHashCaptured = hash;
+
+  // Stop any delayed show, and make sure overlay is OFF (avoid stuck spinner)
+  if (overlayDelayRef.current) {
+    clearTimeout(overlayDelayRef.current);
+    overlayDelayRef.current = null;
+  }
+  setShowLoadingOverlay(false);
+
   setLockPlaced(true);
   setShowPrompt(false);
   setSuccessData({
@@ -413,33 +413,49 @@ promi.on('transactionHash', (hash) => {
   setShowSuccessBanner(true);
 });
 
-// Await the receipt to enrich details (token index) but don’t block UX
-let receipt;
-try {
-  receipt = await promi;
-} catch (err) {
-  // If this is the common timeout, treat it as pending success if we have a hash
-  const msg = String(err?.message || '');
-  if (txHashCaptured && msg.includes('was not mined within')) {
-    setErrors((e) => ({ ...e, transaction: '' })); // clear the scary error
-  } else {
-    throw err; // real error
+// When the receipt arrives, enrich the success info and refresh the list
+promi.once('receipt', async (rcpt) => {
+  if (overlayDelayRef.current) {
+    clearTimeout(overlayDelayRef.current);
+    overlayDelayRef.current = null;
   }
-}
+  setShowLoadingOverlay(false);
 
-// If we did get a receipt, fill in the token index and recent list
-if (receipt) {
   let tokenIndex = null;
-  const evt = receipt?.events?.LoveLocked;
+  const evt = rcpt?.events?.LoveLocked;
   if (Array.isArray(evt)) tokenIndex = evt[0]?.returnValues?.index ?? null;
   else if (evt?.returnValues) tokenIndex = evt.returnValues.index ?? null;
 
-  setSuccessData((prev) => ({ ...prev, tokenIndex, txHash: receipt.transactionHash }));
+  setSuccessData((prev) => ({
+    ...prev,
+    tokenIndex,
+    txHash: rcpt.transactionHash || prev.txHash
+  }));
   await loadLatestMessages();
-}
 
-// Auto-hide success after a bit
-setTimeout(() => setShowSuccessBanner(false), 12000);
+  // auto-hide after a bit
+  setTimeout(() => setShowSuccessBanner(false), 12000);
+});
+
+// On error, hide overlay and surface a helpful message (unless it was just a timeout after hash)
+promi.once('error', (err) => {
+  if (overlayDelayRef.current) {
+    clearTimeout(overlayDelayRef.current);
+    overlayDelayRef.current = null;
+  }
+  setShowLoadingOverlay(false);
+
+  const msg = String(err?.message || '');
+  if (txHashCaptured && msg.includes('was not mined within')) {
+    // treat as pending success (we already showed the hash)
+    return;
+  }
+  showError('transaction', msg || 'Transaction failed');
+});
+
+// 🔒 Safety: absolute timeout so the overlay cannot get stuck no matter what
+setTimeout(() => setShowLoadingOverlay(false), 10000);
+
 
     } catch (err) {
       console.error('placeLock tx failed', err);
