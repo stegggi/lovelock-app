@@ -210,7 +210,7 @@ function App() {
         method: 'wallet_switchEthereumChain',
         params: [{ chainId: targetHex }],
       });
-      return true;
+           return true;
     } catch (switchErr) {
       try {
         await eth.request({
@@ -235,6 +235,7 @@ function App() {
 
   /* 🆕 Web3Modal-powered connect using EIP-1193 shim */
   const connectWallet = async () => {
+    let result = null;
     try {
       setLoading(true);
       // Open the universal wallet modal (MetaMask, Coinbase, WalletConnect, etc.)
@@ -260,10 +261,7 @@ function App() {
 
       // Initialize Web3 + Contract using the connected provider (works for WalletConnect too)
       const web3Instance = new Web3(eth, null, {
-  // Arbitrum: fast blocks, L1 posting can delay receipts via some providers
-  transactionConfirmationBlocks: 1,
-  transactionBlockTimeout: 300,      // was ~50 by default
-  transactionPollingInterval: 1000,  // 1s polling
+@@ -267,56 +268,59 @@ function App() {
 });
 
       const contractInstance = new web3Instance.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
@@ -289,12 +287,15 @@ function App() {
       }
 
       await Promise.all([loadFeeInfo(contractInstance, web3Instance), loadLatestMessages(contractInstance)]);
+
+      result = { web3: web3Instance, contract: contractInstance, account: active };
     } catch (err) {
       console.error('connectWallet', err);
       showError('wallet', err.message ?? String(err));
     } finally {
       setLoading(false);
     }
+    return result;
   };
 
   // Keep in sync with wallet changes (best-effort for injected wallets)
@@ -320,36 +321,7 @@ function App() {
 const w3 = w3Override ?? readWeb3 ?? web3;
 if (!c || !w3 || CONTRACT_ADDRESS === ZERO_ADDRESS) return;
 const feeWei = await c.methods.getRequiredWei().call();
-setRequiredFee(w3.utils.fromWei(feeWei, 'ether'));
-
-    } catch (err) {
-      console.warn('loadFeeInfo failed', err);
-    }
-  };
-
-  const loadLatestMessages = async (cOverride) => {
-    try {
-      const c = cOverride ?? readContract ?? contract;
-      if (!c || CONTRACT_ADDRESS === ZERO_ADDRESS) return;
-      let count = 0;
-      try {
-        const next = await c.methods.nextIndex().call();
-        count = Number(next) - START_INDEX;
-      } catch (e) {
-        try {
-          const all = await c.methods.getAllMessages().call();
-          const sliced = (Array.isArray(all) ? all : []).slice(-PAGE_SIZE).reverse();
-          setMessages(sliced);
-          return;
-        } catch (inner) {
-          console.error('getAllMessages failed', inner);
-          setMessages([]);
-          return;
-        }
-      }
-      if (count <= 0) { setMessages([]); return; }
-      const limit = Math.min(PAGE_SIZE, count);
-      const offset = Math.max(0, count - limit);
+@@ -353,134 +357,145 @@ setRequiredFee(w3.utils.fromWei(feeWei, 'ether'));
       const page = await c.methods.getMessages(offset, limit).call();
       const valid = (Array.isArray(page) ? page : [])
         .filter((m) => m && m.timestamp && Number(m.timestamp) !== 0)
@@ -379,6 +351,9 @@ setRequiredFee(w3.utils.fromWei(feeWei, 'ether'));
       try { await connectWallet(); } catch (_) {}
       if (!contract || !web3) throw new Error('Connect wallet first');
 }
+      let activeContract = contract;
+      let activeWeb3 = web3;
+      let activeAccount = account;
 
 // Show the overlay shortly after click (but we will *always* hide it on hash/receipt/error)
 overlayDelayRef.current = window.setTimeout(() => {
@@ -416,6 +391,17 @@ promi.once('transactionHash', (hash) => {
   });
   setShowSuccessBanner(true);
 });
+      if (!activeContract || !activeWeb3 || !activeAccount) {
+        try {
+          const connection = await connectWallet();
+          if (connection) {
+            activeContract = connection.contract ?? activeContract;
+            activeWeb3 = connection.web3 ?? activeWeb3;
+            activeAccount = connection.account ?? activeAccount;
+          }
+        } catch (_) {}
+        if (!activeContract || !activeWeb3 || !activeAccount) throw new Error('Connect wallet first');
+      }
 
 // When the receipt arrives, enrich the success info and refresh the list
 promi.once('receipt', async (rcpt) => {
@@ -440,6 +426,10 @@ promi.once('receipt', async (rcpt) => {
   // auto-hide after a bit
   setTimeout(() => setShowSuccessBanner(false), 12000);
 });
+      // Show the overlay shortly after click (but we will *always* hide it on hash/receipt/error)
+      overlayDelayRef.current = window.setTimeout(() => {
+        setShowLoadingOverlay(true);
+      }, OVERLAY_DELAY_MS);
 
 // On error, hide overlay and surface a helpful message (unless it was just a timeout after hash)
 promi.once('error', (err) => {
@@ -456,9 +446,82 @@ promi.once('error', (err) => {
   }
   showError('transaction', msg || 'Transaction failed');
 });
+      const feeWei = await activeContract.methods.getRequiredWei().call();
+      const txParams = { from: activeAccount, value: feeWei };
+
+      const promi = activeContract.methods
+        .postMessage(activeAccount, recipientAddress, loveMessage)
+        .send(txParams);
+
+      let txHashCaptured = null;
+
+      // As soon as we have a tx hash, we treat it as a success for UX
+      promi.once('transactionHash', (hash) => {
+        txHashCaptured = hash;
+
+        // Stop any delayed show, and make sure overlay is OFF (avoid stuck spinner)
+        if (overlayDelayRef.current) {
+          clearTimeout(overlayDelayRef.current);
+          overlayDelayRef.current = null;
+        }
+        setShowLoadingOverlay(false);
+
+        setLockPlaced(true);
+        setShowPrompt(false);
+        setSuccessData({
+          wallet1: activeAccount,
+          wallet2: recipientAddress,
+          message: loveMessage,
+          tokenIndex: null,
+          txHash: hash,
+        });
+        setShowSuccessBanner(true);
+      });
+
+      // When the receipt arrives, enrich the success info and refresh the list
+      promi.once('receipt', async (rcpt) => {
+        if (overlayDelayRef.current) {
+          clearTimeout(overlayDelayRef.current);
+          overlayDelayRef.current = null;
+        }
+        setShowLoadingOverlay(false);
+
+        let tokenIndex = null;
+        const evt = rcpt?.events?.LoveLocked;
+        if (Array.isArray(evt)) tokenIndex = evt[0]?.returnValues?.index ?? null;
+        else if (evt?.returnValues) tokenIndex = evt.returnValues.index ?? null;
+
+        setSuccessData((prev) => ({
+          ...prev,
+          tokenIndex,
+          txHash: rcpt.transactionHash || prev.txHash
+        }));
+        await loadLatestMessages();
+
+        // auto-hide after a bit
+        setTimeout(() => setShowSuccessBanner(false), 12000);
+      });
+
+      // On error, hide overlay and surface a helpful message (unless it was just a timeout after hash)
+      promi.once('error', (err) => {
+        if (overlayDelayRef.current) {
+          clearTimeout(overlayDelayRef.current);
+          overlayDelayRef.current = null;
+        }
+        setShowLoadingOverlay(false);
+
+        const msg = String(err?.message || '');
+        if (txHashCaptured && msg.includes('was not mined within')) {
+          // treat as pending success (we already showed the hash)
+          return;
+        }
+        showError('transaction', msg || 'Transaction failed');
+      });
 
 // 🔒 Safety: absolute timeout so the overlay cannot get stuck no matter what
 setTimeout(() => setShowLoadingOverlay(false), 10000);
+      // 🔒 Safety: absolute timeout so the overlay cannot get stuck no matter what
+      setTimeout(() => setShowLoadingOverlay(false), 10000);
 
 
     } catch (err) {
@@ -484,21 +547,6 @@ setTimeout(() => setShowLoadingOverlay(false), 10000);
   const getLockBaseOffset = () => {
     const sceneRect = getSceneMetrics();
     const lockEl = draggableLockRef.current;
-    if (!sceneRect || !lockEl) return { baseX: 0, baseY: 0 };
-    const lockRect = lockEl.getBoundingClientRect();
-    const baseLeft = lockRect.left - sceneRect.left - dragPosition.x;
-    const baseTop  = lockRect.top  - sceneRect.top  - dragPosition.y;
-    return { baseX: baseLeft, baseY: baseTop };
-  };
-
-  // --------- GLIDE directly to the pink lock (.lock4) ---------
-  const computePinkLockTarget = () => {
-    const sceneRect = getSceneMetrics();
-    const pinkLock = document.querySelector('.love-lock.lock4');
-    const lockEl = draggableLockRef.current;
-
-    if (!sceneRect || !pinkLock || !lockEl) return { x: 0, y: 0 };
-
     const pinkRect = pinkLock.getBoundingClientRect();
     const lockRect = lockEl.getBoundingClientRect();
 
